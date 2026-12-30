@@ -1,8 +1,9 @@
 ## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Version: 6.012
 ## Title: BadBoy
-## Notes: |@Version: 2@|A light, automatic spam blocker & reporter.
-## Notes-ruRU: |@Version: 2@|Лёгкий блокировщик спама с автоматической отправкой жалоб.
+## Notes: A light, automatic spam blocker & reporter.
+## Notes-ruRU: Лёгкий блокировщик спама с автоматической отправкой жалоб.
 ## Author: Sirus
 ## SavedVariables: BADBOY_POPUP, BADBOY_SILENT, BADBOY_ALLOWART, BADBOY_DEBUG
 ## X-Credits: Shadowed(API hunting), Ellipsis(remembering odd things), Anea(original SpamSentry blacklist)
