@@ -278,29 +278,40 @@ local triggers = {
 	"skillcopper.*wow.*mount.*gold", --skillcopper.eu Oldalunk ujabb termekekel bovult WoWTCG Loot Card-okal pl.:(Mount: Spectral Tiger, pet: Tuskarr Kite, Spectral Kitten Fun cuccok: Papa Hummel es meg sok mas) Gold, GC, CD kulcsok Akcio! Latogass el oldalunkra skillcopper.eu
 }
 
--- GLOBALS: print, SetCVar, GetTime, strreplace, ipairs, tinsert, tremove, UnitInParty, UnitInRaid, ComplainChat, CanComplainChat
-local orig, prevReportTime, prevLineId, chatLines, chatPlayers, fnd, result = COMPLAINT_ADDED, 0, 0, {}, {}, string.find, nil
-local function filter(_, event, msg, player, _, _, _, _, channelId, _, _, _, lineId)
-	if lineId == prevLineId then
+local prevReportTime, prevLineId, chatLines, fnd, result = -1, nil, {}, string.find, nil
+local prevEvent, prevSender
+local reported, reportLine
+local function filter(_, event, msg, player, _, _, _, flag, channelId, channelNumber, channelName, _, lineId)
+	if not lineId or lineId == 0 or not player or player == "" or flag == "GM" or flag == "DEV" then return end
+	if lineId == prevLineId and event == prevEvent and player == prevSender then
 		return result --Incase a message is sent more than once (registered to more than 1 chatframe)
 	else
-		prevLineId = lineId
+		prevLineId, prevEvent, prevSender = lineId, event, player
 		if event == "CHAT_MSG_CHANNEL" and channelId == 0 then result = nil return end --Only scan official custom channels (gen/trade)
 		if not CanComplainChat(lineId) then result = nil return end --Don't report ourself/friends
-		if UnitInRaid(player) or UnitInParty(player) then result = nil return end --Don't try macro/filter raid/party members
+		local sender = Ambiguate(player, "none")
+		if sender == UnitName("player") or UnitInRaid(sender) or UnitInParty(sender) or UnitIsInMyGuild(sender) then result = nil return end
 	end
 	local debug = msg --Save original message format
-	msg = (msg):lower() --Lower all text, remove capitals
-	msg = strreplace(msg, " ", "") --Remove spaces
-	--START: 12 line text buffer, this checks the current line, and blocks it if it's the same as one of the previous 12
-	for i=1, #chatLines do
-		if chatLines[i] == msg and chatPlayers[i] == player then --If message same as one in previous 12 and from the same person...
-			result = true return true --...filter!
+	msg = utf8.lower(msg)
+	local private = event == "CHAT_MSG_WHISPER" or event == "CHAT_MSG_AFK" or event == "CHAT_MSG_DND"
+	if not private then
+		local now = GetTime()
+		local normalized = msg:gsub("%s+", " ")
+		for i = #chatLines, 1, -1 do
+			local entry = chatLines[i]
+			if now - entry.at > 8 then
+				tremove(chatLines, i)
+			elseif entry.msg == normalized and entry.sender == player and entry.event == event
+				and entry.channel == channelId and entry.number == channelNumber and entry.name == channelName then
+				result = true
+				return true
+			end
 		end
-		if i == 12 then tremove(chatLines, 1) tremove(chatPlayers, 1) end
+		if #chatLines >= 12 then tremove(chatLines, 1) end
+		tinsert(chatLines, {msg=normalized, sender=player, at=now, event=event, channel=channelId, number=channelNumber, name=channelName})
 	end
-	tinsert(chatLines, msg) tinsert(chatPlayers, player)
-	--END: Text buffer
+	msg = msg:gsub(" ", "")
 	local points = 0
 	local phishPoints = 0
 	local strict = nil
@@ -322,19 +333,26 @@ local function filter(_, event, msg, player, _, _, _, _, channelId, _, _, _, lin
 				points = points - 2
 				phishPoints = phishPoints - 2 --Remove points for safe words
 			end
-			if points > 3 or phishPoints > 3 then
+			if (points > 3 or phishPoints > 3) and (not private or k > 69 or (strict and phishPoints > 3)) then
 				if BADBOY_DEBUG then print("|cFF33FF99BadBoy_REPORT|r:", debug) end --Debug
 				local time = GetTime()
 				if (time - prevReportTime) > 0.5 and not IsComplainedEx(player) then --Timer to prevent spamming reported messages on multi line spam
 					prevReportTime = time
-					COMPLAINT_ADDED = "|cFF33FF99BadBoy|r: "..orig.." |Hplayer:"..player.."|h["..player.."]|h" --Add name to reported message
-					if BADBOY_POPUP then --Manual reporting via popup
-						--Add original spam line to Blizzard popup message
-						StaticPopupDialogs["CONFIRM_REPORT_SPAM_CHAT"].text = REPORT_SPAM_CONFIRMATION .."\n\n".. strreplace(debug, "%", "%%")
-						local dialog = StaticPopup_Show("CONFIRM_REPORT_SPAM_CHAT", player)
-						dialog.data = lineId
+					if BADBOY_POPUP ~= false or private or k <= 69 then
+						if StaticPopup_FindVisible("CONFIRM_REPORT_SPAM_CHAT") then
+							result = true
+							return true
+						end
+						reported, reportLine = nil, nil
+						local dialog = StaticPopup_Show("CONFIRM_REPORT_SPAM_CHAT", player, nil, lineId)
+						if dialog then
+							local text = _G[dialog:GetName().."Text"]
+							text:SetText(text:GetText().."\n\n"..debug)
+							StaticPopup_Resize(dialog, "CONFIRM_REPORT_SPAM_CHAT")
+						end
 					else
-						ComplainChat(lineId) --Automatically report
+						reported, reportLine = player, nil
+						ReportPlayer(PLAYER_REPORT_TYPE_SPAM, lineId)
 					end
 				end
 				result = true
@@ -345,7 +363,8 @@ local function filter(_, event, msg, player, _, _, _, _, channelId, _, _, _, lin
 	--START: Art remover after blacklist check to prevent hiding and not reporting
 	--Only applies for gen/trade/LFG/etc and for latin based languages, as %W only supports that... :(
 	--Exclude lines with item links "|cff", I think this whole thing is reasonably ugly, but the gold spammers like to draw sometimes...
-	if (channelId or 0) > 0 and not BADBOY_ALLOWART and not BADBOY_NOLATIN and not fnd(msg, "|cff") and fnd(msg, "%W%W%W%W%W%W%W") then
+	if event == "CHAT_MSG_CHANNEL" and (channelId or 0) > 0 and not BADBOY_ALLOWART and not BADBOY_NOLATIN
+		and not fnd(msg, "|cff") and fnd(msg, "%p%p%p%p%p%p%p") then
 		if BADBOY_DEBUG then print("|cFF33FF99BadBoy_ART|r:", debug, player) end
 		result = true return true
 	end
@@ -361,24 +380,13 @@ ChatFrame_AddMessageEventFilter("CHAT_MSG_EMOTE", filter)
 ChatFrame_AddMessageEventFilter("CHAT_MSG_DND", filter)
 ChatFrame_AddMessageEventFilter("CHAT_MSG_AFK", filter)
 
---Function for disabling BadBoy reports and misc required functions
-ChatFrame_AddMessageEventFilter("CHAT_MSG_SYSTEM", function(_, _, msg)
-	if msg == orig then
-		return --Manual spam report, back down
-	elseif msg == COMPLAINT_ADDED then
-		COMPLAINT_ADDED = orig --Reset reported message to default for manual reporting
-		if BADBOY_POPUP then
-			--Reset popup message to default for manual reporting
-			StaticPopupDialogs["CONFIRM_REPORT_SPAM_CHAT"].text = REPORT_SPAM_CONFIRMATION
-		end
-		if BADBOY_SILENT then
-			return true --Filter out the report if enabled
-		end
-	else
-		--Ninja this in here to prevent creating a login function & frame
-		--We force this on so we don't have spam that would have been filtered, reported on the forums
-		SetCVar("spamFilter", 1)
-	end
+ChatFrame_AddMessageEventFilter("CHAT_MSG_SYSTEM", function(_, _, msg, ...)
+	if msg ~= COMPLAINT_ADDED or not reported or GetTime() - prevReportTime > 5 then return end
+	local lineId = select(10, ...)
+	if reportLine and reportLine ~= lineId then return end
+	reportLine = lineId
+	if BADBOY_SILENT then return true end
+	return false, "|cFF33FF99BadBoy|r: "..msg.." |Hplayer:"..reported.."|h["..reported.."]|h", ...
 end)
 
 --Temporary, until Blizzard fix the floating spam bots, we need to fix the sleep spam

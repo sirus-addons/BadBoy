@@ -6,7 +6,7 @@ do
 
 	--Locale
 	local locNoReportMsg = "Hide '%s' message"
-	local locManualReport = "Disable Automatic Spam Report (Show popup)"
+	local locManualReport = "Always confirm spam reports (default)"
 	local locNoArtTitle = "Disable ASCII art filter"
 	local locNoArtDesc = "This filter is designed to remove gold spam lines with repetitive symbols like '-' and '+' |cFF33FF99ONLY|r from public channels (gen/trade/LFG/etc) but can sometimes filter innocent players that use |cFF33FF99A LOT|r of '.' or '!' which most people consider spam anyway. They are |cFF33FF99NOT|r reported."
 	local L = GetLocale()
@@ -37,7 +37,7 @@ do
 		BADBOY_NOLATIN = true
 	elseif L == "ruRU" then
 		locNoReportMsg = "Прятать сообщение '%s'"
-		locManualReport = "Отключить автоматическую жалобу на спам (показывать подтверждение)"
+		locManualReport = "Всегда подтверждать жалобы на спам (включено по умолчанию)"
 		locNoArtTitle = "Отключить фильтр ASCII-картинок"
 		locNoArtDesc = "Этот фильтр удаляет строки продавцов золота с повторяющимися символами вроде '-' и '+' |cFF33FF99ТОЛЬКО|r из публичных каналов (общий/торговля/поиск спутников и т. д.), но иногда может отфильтровать и обычных игроков, которые используют |cFF33FF99МНОГО|r символов '.' или '!', что большинство и так считает спамом. Жалобы на них |cFF33FF99НЕ|r отправляются."
 		BADBOY_NOLATIN = true
@@ -51,7 +51,7 @@ do
 
 	badboy:SetScript("OnShow", function()
 		BadBoyConfigSilenceButton:SetChecked(BADBOY_SILENT)
-		BadBoyConfigPopupButton:SetChecked(BADBOY_POPUP)
+		BadBoyConfigPopupButton:SetChecked(BADBOY_POPUP ~= false)
 		if BADBOY_NOLATIN then
 			BadBoyConfigNoArtButton:Disable()
 			BadBoyConfigNoArtButtonTitle:SetTextColor(0.5, 0.5, 0.5)
@@ -101,7 +101,7 @@ do
 			BADBOY_POPUP = true
 		else
 			PlaySound("igMainMenuOptionCheckBoxOff")
-			BADBOY_POPUP = nil
+			BADBOY_POPUP = false
 		end
 	end)
 
